@@ -315,8 +315,18 @@ impl TranscriptionJobManager {
             cancelled,
             percent: Cell::new(0),
         };
-        let Some(Transcription { text, language }) = tm.transcribe_in_chunks(samples, &control)?
-        else {
+        let settings = crate::settings::get_settings(&self.app);
+        // History retries of dictation follow the dictation setting. The new
+        // file-import flow remains local, including retries of imported files.
+        let result = if entry.source_name.is_none() && settings.remote_transcription_enabled {
+            if !control.proceed() {
+                return Ok(JobEnd::Cancelled);
+            }
+            Some(tm.transcribe_remote_recording(&samples, &settings)?)
+        } else {
+            tm.transcribe_in_chunks(samples, &control)?
+        };
+        let Some(Transcription { text, language }) = result else {
             return Ok(JobEnd::Cancelled);
         };
         if text.is_empty() {

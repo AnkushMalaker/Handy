@@ -2,6 +2,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { locale } from "@tauri-apps/plugin-os";
 import { LANGUAGE_METADATA } from "./languages";
+import remoteTranscriptionEnglish from "./remote-transcription.en.json";
 import { commands } from "@/bindings";
 import {
   getLanguageDirection,
@@ -16,13 +17,16 @@ const localeModules = import.meta.glob<{ default: Record<string, unknown> }>(
 );
 
 // Build resources from discovered locale files
-const resources: Record<string, { translation: Record<string, unknown> }> = {};
+const resources: Record<string, Record<string, Record<string, unknown>>> = {};
 for (const [path, module] of Object.entries(localeModules)) {
   const langCode = path.match(/\.\/locales\/(.+)\/translation\.json/)?.[1];
   if (langCode) {
     resources[langCode] = { translation: module.default };
   }
 }
+
+// Keep the fork-only strings separate from upstream locale files.
+resources.en.remoteTranscription = remoteTranscriptionEnglish;
 
 // Build supported languages list from discovered locales + metadata
 export const SUPPORTED_LANGUAGES = Object.keys(resources)

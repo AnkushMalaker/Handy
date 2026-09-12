@@ -10,6 +10,7 @@ import {
   type TableSection,
 } from "@/components/shared/modelTable/ModelTable";
 import RetiredModelsNotice from "./RetiredModelsNotice";
+import { RemoteTranscriptionSettings } from "./RemoteTranscriptionSettings";
 import { ModelRow } from "./ModelRow";
 import { Legend } from "./Legend";
 import { useModelEntries } from "./modelEntries";
@@ -150,6 +151,9 @@ export const ModelsSettings: React.FC<ModelsSettingsProps> = ({
             {t("settings.models.changeLanguages")}
           </button>
         )}
+      </div>
+      <div className="mx-[12px] mb-[16px] max-h-[45vh] flex-none overflow-auto">
+        <RemoteTranscriptionSettings />
       </div>
       <div className="mx-[12px] mb-[16px] flex-none empty:hidden">
         <RetiredModelsNotice />

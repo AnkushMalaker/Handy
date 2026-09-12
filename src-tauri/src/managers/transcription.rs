@@ -39,6 +39,7 @@ mod chunked;
 mod job;
 mod live;
 pub mod policy;
+mod remote;
 
 pub use job::ChunkControl;
 
@@ -985,8 +986,43 @@ impl TranscriptionManager {
     /// batch run of the whole recording when there is no live result.
     pub fn transcribe_recording(&self, samples: Vec<f32>) -> Result<Transcription> {
         let started = Instant::now();
+        let settings = get_settings(&self.app_handle);
+        if settings.remote_transcription_enabled {
+            self.cancel_stream();
+            return self.transcribe_remote_recording(&samples, &settings);
+        }
         let live = self.finalize_live(samples.len())?;
         self.complete(started, samples, live)
+    }
+
+    /// Remote text goes through the same finishing rules as a local result.
+    pub(super) fn transcribe_remote_recording(
+        &self,
+        samples: &[f32],
+        settings: &AppSettings,
+    ) -> Result<Transcription> {
+        if samples.is_empty() {
+            return Ok(Transcription {
+                text: String::new(),
+                language: None,
+            });
+        }
+        let started = Instant::now();
+        let text = remote::transcribe(samples, settings)?;
+        info!(
+            "Remote transcription completed in {:.2}s",
+            started.elapsed().as_secs_f32()
+        );
+        Ok(Transcription {
+            text: post_process_transcription_text(
+                text,
+                settings,
+                false,
+                &OutputLanguageEvidence::Unknown,
+                &[],
+            ),
+            language: None,
+        })
     }
 
     /// The final text of one transcription, from its live result or else a

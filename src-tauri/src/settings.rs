@@ -361,7 +361,7 @@ pub enum LanguageDetectionMode {
     Always,
 }
 
-#[derive(Clone, Serialize, Deserialize, Type)]
+#[derive(Clone, Default, Serialize, Deserialize, Type)]
 #[serde(transparent)]
 pub(crate) struct SecretMap(HashMap<String, String>);
 
@@ -437,6 +437,14 @@ pub struct AppSettings {
     pub whats_new_last_seen_version: String,
     #[serde(default = "default_model")]
     pub selected_model: String,
+    #[serde(default)]
+    pub remote_transcription_enabled: bool,
+    #[serde(default)]
+    pub remote_transcription_url: String,
+    #[serde(default)]
+    pub remote_transcription_api_keys: SecretMap,
+    #[serde(default)]
+    pub remote_transcription_model: String,
     #[serde(default)]
     pub onboarding_completed: bool,
     #[serde(default = "default_always_on_microphone")]
@@ -1022,6 +1030,10 @@ pub fn get_default_settings() -> AppSettings {
         show_whats_new_on_update: default_show_whats_new_on_update(),
         whats_new_last_seen_version: default_whats_new_last_seen_version(),
         selected_model: "".to_string(),
+        remote_transcription_enabled: false,
+        remote_transcription_url: String::new(),
+        remote_transcription_api_keys: SecretMap::default(),
+        remote_transcription_model: String::new(),
         onboarding_completed: false,
         always_on_microphone: false,
         spoken_languages: Vec::new(),
@@ -1720,6 +1732,39 @@ mod tests {
         assert!(salvaged.onboarding_completed);
         assert_eq!(salvaged.bindings["transcribe"].current_binding, "f13");
         assert_eq!(salvaged.sound_theme, default_sound_theme());
+    }
+
+    #[test]
+    fn remote_only_settings_survive_loading_without_a_local_model() {
+        let stored = serde_json::json!({
+            "onboarding_completed": true,
+            "selected_model": "",
+            "remote_transcription_enabled": true,
+            "remote_transcription_url": "http://chronicle.test/api/v1",
+            "remote_transcription_api_keys": {"remote": "test-key"},
+            "remote_transcription_model": ""
+        });
+
+        let settings: AppSettings = serde_json::from_value(stored).unwrap();
+        assert!(settings.onboarding_completed);
+        assert!(settings.selected_model.is_empty());
+        assert!(settings.remote_transcription_enabled);
+        assert_eq!(
+            settings.remote_transcription_url,
+            "http://chronicle.test/api/v1"
+        );
+        assert_eq!(
+            settings
+                .remote_transcription_api_keys
+                .get("remote")
+                .map(String::as_str),
+            Some("test-key")
+        );
+        assert!(settings.remote_transcription_model.is_empty());
+
+        let defaults: AppSettings = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(!defaults.remote_transcription_enabled);
+        assert!(defaults.remote_transcription_api_keys.is_empty());
     }
 
     #[test]

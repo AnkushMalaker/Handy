@@ -1,0 +1,11 @@
+{
+  "title": "Remote Transcription",
+  "enabled": "Use remote transcription server",
+  "enabledDescription": "Send recorded audio to an OpenAI-compatible transcription endpoint instead of using a local model.",
+  "url": "Server URL",
+  "urlDescription": "OpenAI-compatible base URL, or the full /audio/transcriptions endpoint.",
+  "apiKey": "API Key",
+  "apiKeyDescription": "Optional bearer token used to authenticate with the transcription server.",
+  "model": "Server model",
+  "modelDescription": "Optional model ID from the server registry, such as whisper-1. Leave blank to use the server default."
+}
