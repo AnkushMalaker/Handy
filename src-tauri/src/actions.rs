@@ -770,7 +770,7 @@ impl ShortcutAction for TranscribeAction {
                     return;
                 }
 
-                if samples.is_empty() {
+                if samples.is_empty() || input_silent {
                     debug!("Recording produced no audio samples; skipping persistence");
                     // Tear down any streaming worker so its channel doesn't leak
                     // and block the next start_stream.
@@ -792,7 +792,9 @@ impl ShortcutAction for TranscribeAction {
                     // otherwise a batch run of the samples. A cancel is surfaced
                     // as an error, so it never starts a batch run.
                     let transcription_time = Instant::now();
-                    let transcription_result = tm.transcribe_recording(samples);
+                    let transcription_result = tm
+                        .transcribe_recording(samples, || rm.was_cancelled_since(cancel_generation))
+                        .await;
 
                     // Await WAV save and verify
                     let wav_saved = match wav_handle.await {
@@ -826,10 +828,15 @@ impl ShortcutAction for TranscribeAction {
                     }
 
                     match transcription_result {
-                        Ok(Transcription {
+                        Ok(None) => {
+                            utils::hide_recording_overlay(&ah);
+                            set_tray_state(&ah, TrayIconState::Idle);
+                        }
+                        Ok(Some(Transcription {
                             text: transcription,
                             language,
-                        }) => {
+                            used_cloud_fallback,
+                        })) => {
                             debug!(
                                 "Transcription completed in {:?}: '{}'",
                                 transcription_time.elapsed(),
@@ -892,6 +899,15 @@ impl ShortcutAction for TranscribeAction {
 
                             if final_text.is_empty() {
                                 finish_without_text(&ah, input_silent, sample_count, stop_time);
+                                if used_cloud_fallback {
+                                    notices::raise_without_overlay(
+                                        &ah,
+                                        Notice::new(
+                                            NoticeCode::CloudFallbackUsed,
+                                            NoticeSource::Dictation,
+                                        ),
+                                    );
+                                }
                             } else {
                                 let ah_clone = ah.clone();
                                 let paste_time = Instant::now();
@@ -937,6 +953,14 @@ impl ShortcutAction for TranscribeAction {
                                                             NoticeCode::PostProcessFailed,
                                                             NoticeSource::Dictation,
                                                         )
+                                                    });
+                                                    let notice = notice.or_else(|| {
+                                                        used_cloud_fallback.then(|| {
+                                                            Notice::new(
+                                                                NoticeCode::CloudFallbackUsed,
+                                                                NoticeSource::Dictation,
+                                                            )
+                                                        })
                                                     });
                                                     (TranscriptionOutcome::Typed, notice)
                                                 }

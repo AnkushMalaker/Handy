@@ -446,6 +446,12 @@ pub struct AppSettings {
     #[serde(default)]
     pub remote_transcription_model: String,
     #[serde(default)]
+    pub remote_transcription_fallback_enabled: bool,
+    #[serde(default)]
+    pub remote_transcription_fallback_url: String,
+    #[serde(default)]
+    pub remote_transcription_fallback_model: String,
+    #[serde(default)]
     pub onboarding_completed: bool,
     #[serde(default = "default_always_on_microphone")]
     pub always_on_microphone: bool,
@@ -1034,6 +1040,9 @@ pub fn get_default_settings() -> AppSettings {
         remote_transcription_url: String::new(),
         remote_transcription_api_keys: SecretMap::default(),
         remote_transcription_model: String::new(),
+        remote_transcription_fallback_enabled: false,
+        remote_transcription_fallback_url: String::new(),
+        remote_transcription_fallback_model: String::new(),
         onboarding_completed: false,
         always_on_microphone: false,
         spoken_languages: Vec::new(),
@@ -1765,6 +1774,8 @@ mod tests {
         let defaults: AppSettings = serde_json::from_value(serde_json::json!({})).unwrap();
         assert!(!defaults.remote_transcription_enabled);
         assert!(defaults.remote_transcription_api_keys.is_empty());
+        assert!(!settings.remote_transcription_fallback_enabled);
+        assert!(!defaults.remote_transcription_fallback_enabled);
     }
 
     #[test]

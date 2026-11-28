@@ -54,6 +54,10 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
   FileTranscriptionFailed: {
     title: "errors.fileTranscriptionFailedTitle",
   },
+  CloudFallbackUsed: {
+    title: "remoteTranscription:fallbackUsedTitle",
+    explanation: (t) => t("remoteTranscription:fallbackUsed"),
+  },
   FilePostProcessFailed: {
     title: "errors.filePostProcessFailedTitle",
     explanation: (t) => t("errors.filePostProcessFailed"),

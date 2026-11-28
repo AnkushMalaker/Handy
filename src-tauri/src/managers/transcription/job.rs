@@ -44,6 +44,7 @@ impl TranscriptionManager {
         let total = audio.len();
         if total == 0 {
             return Ok(Some(Transcription {
+                used_cloud_fallback: false,
                 text: String::new(),
                 language: None,
             }));
@@ -131,6 +132,7 @@ impl TranscriptionManager {
             real_time_factor(audio_secs, elapsed_secs)
         );
         Ok(Some(Transcription {
+            used_cloud_fallback: false,
             text: paragraphs.join("\n\n"),
             language: Some(language),
         }))

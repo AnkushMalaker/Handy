@@ -40,6 +40,7 @@ mod job;
 mod live;
 pub mod policy;
 mod remote;
+pub(crate) use remote::validate_fallback;
 
 pub use job::ChunkControl;
 
@@ -984,45 +985,56 @@ impl TranscriptionManager {
 
     /// Transcribe a finished recording: what its live decode produced, or a
     /// batch run of the whole recording when there is no live result.
-    pub fn transcribe_recording(&self, samples: Vec<f32>) -> Result<Transcription> {
+    pub async fn transcribe_recording(
+        &self,
+        samples: Vec<f32>,
+        cancelled: impl Fn() -> bool + Send,
+    ) -> Result<Option<Transcription>> {
         let started = Instant::now();
         let settings = get_settings(&self.app_handle);
         if settings.remote_transcription_enabled {
             self.cancel_stream();
-            return self.transcribe_remote_recording(&samples, &settings);
+            return self
+                .transcribe_remote_recording(&samples, &settings, true, cancelled)
+                .await;
         }
         let live = self.finalize_live(samples.len())?;
-        self.complete(started, samples, live)
+        self.complete(started, samples, live).map(Some)
     }
 
     /// Remote text goes through the same finishing rules as a local result.
-    pub(super) fn transcribe_remote_recording(
+    pub(super) async fn transcribe_remote_recording(
         &self,
         samples: &[f32],
         settings: &AppSettings,
-    ) -> Result<Transcription> {
-        if samples.is_empty() {
-            return Ok(Transcription {
-                text: String::new(),
-                language: None,
-            });
-        }
+        allow_fallback: bool,
+        cancelled: impl Fn() -> bool + Send,
+    ) -> Result<Option<Transcription>> {
         let started = Instant::now();
-        let text = remote::transcribe(samples, settings)?;
+        let Some(output) = remote::transcribe(samples, settings, allow_fallback, cancelled).await?
+        else {
+            return Ok(None);
+        };
         info!(
-            "Remote transcription completed in {:.2}s",
+            "Remote transcription completed via {} in {:.2}s",
+            if output.used_fallback {
+                "cloud fallback"
+            } else {
+                "primary"
+            },
             started.elapsed().as_secs_f32()
         );
-        Ok(Transcription {
+        Ok(Some(Transcription {
             text: post_process_transcription_text(
-                text,
+                output.text,
                 settings,
                 false,
                 &OutputLanguageEvidence::Unknown,
                 &[],
             ),
             language: None,
-        })
+            used_cloud_fallback: output.used_fallback,
+        }))
     }
 
     /// The final text of one transcription, from its live result or else a
@@ -1048,6 +1060,7 @@ impl TranscriptionManager {
             return Ok(Transcription {
                 text: String::new(),
                 language: None,
+                used_cloud_fallback: false,
             });
         }
 
@@ -1091,6 +1104,7 @@ impl TranscriptionManager {
         Ok(Transcription {
             text: final_result,
             language: Some(language),
+            used_cloud_fallback: false,
         })
     }
 
@@ -1278,6 +1292,7 @@ struct BatchContext {
 
 /// A finished transcription.
 pub struct Transcription {
+    pub used_cloud_fallback: bool,
     pub text: String,
     /// The language it ran in and how that was chosen; `None` when there was
     /// no audio to run.

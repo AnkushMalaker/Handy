@@ -7,5 +7,19 @@
   "apiKey": "API Key",
   "apiKeyDescription": "Optional bearer token used to authenticate with the transcription server.",
   "model": "Server model",
-  "modelDescription": "Optional model ID from the server registry, such as whisper-1. Leave blank to use the server default."
+  "modelDescription": "Optional model ID from the server registry, such as whisper-1. Leave blank to use the server default.",
+  "fallbackTitle": "Cloud Fallback",
+  "fallbackEnabled": "Allow cloud fallback",
+  "fallbackDescription": "When remote transcription is on and the primary is unavailable, send the same dictation to the cloud provider below. Changes apply after saving. History retries and file imports never use this fallback.",
+  "fallbackUrl": "Cloud server URL",
+  "fallbackUrlDescription": "HTTPS OpenAI-compatible base URL or full transcription endpoint. Must differ from the primary.",
+  "fallbackKey": "Cloud API key",
+  "fallbackKeyDescription": "Bearer API key for the cloud provider. The primary server’s key is not used.",
+  "fallbackModel": "Cloud model",
+  "fallbackModelDescription": "Model ID accepted by the cloud provider.",
+  "fallbackSave": "Save fallback settings",
+  "fallbackSaved": "Saved",
+  "fallbackError": "Could not save. Check the primary URL, separate HTTPS cloud URL, API key, and model.",
+  "fallbackUsedTitle": "Cloud fallback used",
+  "fallbackUsed": "The primary transcription server was unavailable. This dictation was sent to your cloud fallback."
 }

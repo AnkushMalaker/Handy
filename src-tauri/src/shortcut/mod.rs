@@ -1084,6 +1084,35 @@ pub fn change_remote_transcription_setting(
 
 #[tauri::command]
 #[specta::specta]
+pub fn change_remote_transcription_fallback_setting(
+    app: AppHandle,
+    enabled: bool,
+    url: String,
+    api_key: String,
+    model: String,
+) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    if enabled {
+        crate::managers::transcription::validate_fallback(
+            &settings.remote_transcription_url,
+            &url,
+            &api_key,
+            &model,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    settings.remote_transcription_fallback_enabled = enabled;
+    settings.remote_transcription_fallback_url = url.trim().to_owned();
+    settings.remote_transcription_fallback_model = model.trim().to_owned();
+    settings
+        .remote_transcription_api_keys
+        .insert("fallback".to_owned(), api_key.trim().to_owned());
+    settings::write_settings(&app, settings);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn change_clipboard_handling_setting(app: AppHandle, handling: String) -> Result<(), String> {
     let mut settings = settings::get_settings(&app);
     let parsed = match handling.as_str() {

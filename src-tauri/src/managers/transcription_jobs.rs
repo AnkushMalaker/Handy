@@ -322,11 +322,18 @@ impl TranscriptionJobManager {
             if !control.proceed() {
                 return Ok(JobEnd::Cancelled);
             }
-            Some(tm.transcribe_remote_recording(&samples, &settings)?)
+            // History retries may use the primary as before, but never
+            // automatically upload a past recording to the cloud.
+            tauri::async_runtime::block_on(tm.transcribe_remote_recording(
+                &samples,
+                &settings,
+                false,
+                || cancelled.load(Ordering::Acquire),
+            ))?
         } else {
             tm.transcribe_in_chunks(samples, &control)?
         };
-        let Some(Transcription { text, language }) = result else {
+        let Some(Transcription { text, language, .. }) = result else {
             return Ok(JobEnd::Cancelled);
         };
         if text.is_empty() {
