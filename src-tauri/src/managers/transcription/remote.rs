@@ -1,4 +1,4 @@
-use crate::settings::AppSettings;
+use crate::settings::{AppSettings, RemoteAudioFormat, RemoteProviderInput};
 use anyhow::{anyhow, Result};
 use reqwest::{multipart, Client, Url};
 use serde::Deserialize;
@@ -10,14 +10,22 @@ const PRIMARY_WITH_FALLBACK_TIMEOUT: Duration = Duration::from_secs(12);
 const PRIMARY_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Deserialize)]
-struct RemoteTranscriptionResponse {
+struct OpenAiResponse {
     text: String,
+}
+
+#[derive(Deserialize)]
+struct RawWavResponse {
+    #[serde(alias = "text")]
+    transcription: String,
 }
 
 struct Provider<'a> {
     endpoint: Url,
     key: Option<&'a str>,
     model: &'a str,
+    language: &'a str,
+    format: RemoteAudioFormat,
 }
 
 pub(super) struct Output {
@@ -47,7 +55,7 @@ impl AttemptError {
     }
 }
 
-fn endpoint(raw: &str) -> Result<Url> {
+fn endpoint(raw: &str, format: RemoteAudioFormat) -> Result<Url> {
     let mut url =
         Url::parse(raw.trim()).map_err(|_| anyhow!("Invalid transcription server URL"))?;
     if !matches!(url.scheme(), "http" | "https")
@@ -57,6 +65,9 @@ fn endpoint(raw: &str) -> Result<Url> {
         || url.fragment().is_some()
     {
         return Err(anyhow!("Invalid transcription server URL"));
+    }
+    if format == RemoteAudioFormat::RawWav {
+        return Ok(url);
     }
     let path = url.path().trim_end_matches('/');
     let path = if path.ends_with("/audio/transcriptions") {
@@ -68,16 +79,44 @@ fn endpoint(raw: &str) -> Result<Url> {
     Ok(url)
 }
 
-pub(crate) fn validate_fallback(primary: &str, url: &str, key: &str, model: &str) -> Result<()> {
-    let cloud = endpoint(url)?;
+fn cloud_endpoint(url: &str, format: RemoteAudioFormat, key: &str, model: &str) -> Result<Url> {
+    let cloud = endpoint(url, format)?;
     if cloud.scheme() != "https" || cloud.query().is_some() {
         return Err(anyhow!("Use an HTTPS cloud URL without query parameters"));
     }
     if key.trim().is_empty() || model.trim().is_empty() {
         return Err(anyhow!("Enter a cloud API key and model"));
     }
-    if cloud == endpoint(primary)? {
+    Ok(cloud)
+}
+
+fn distinct_endpoints(primary: Option<&Url>, cloud: &Url) -> Result<()> {
+    if primary.is_some_and(|primary| {
+        primary.origin() == cloud.origin()
+            && primary.path().trim_end_matches('/') == cloud.path().trim_end_matches('/')
+    }) {
         return Err(anyhow!("Cloud fallback must use a different endpoint"));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_providers(
+    primary: &RemoteProviderInput,
+    fallback: &RemoteProviderInput,
+) -> Result<()> {
+    let primary_endpoint = if primary.enabled {
+        Some(endpoint(&primary.url, primary.format)?)
+    } else {
+        None
+    };
+    if fallback.enabled {
+        let cloud = cloud_endpoint(
+            &fallback.url,
+            fallback.format,
+            &fallback.api_key,
+            &fallback.model,
+        )?;
+        distinct_endpoints(primary_endpoint.as_ref(), &cloud)?;
     }
     Ok(())
 }
@@ -105,18 +144,33 @@ async fn attempt(
     timeout: Duration,
     role: &str,
 ) -> std::result::Result<String, AttemptError> {
-    let part = multipart::Part::bytes(wav.to_vec())
-        .file_name("recording.wav")
-        .mime_str("audio/wav")
-        .map_err(|e| AttemptError::other(e.into()))?;
-    let mut form = multipart::Form::new().part("file", part);
-    if !provider.model.is_empty() {
-        form = form.text("model", provider.model.to_owned());
-    }
-    let mut request = client
-        .post(provider.endpoint.clone())
-        .timeout(timeout)
-        .multipart(form);
+    let request = client.post(provider.endpoint.clone()).timeout(timeout);
+    let mut request = match provider.format {
+        RemoteAudioFormat::OpenAi => {
+            let part = multipart::Part::bytes(wav.to_vec())
+                .file_name("recording.wav")
+                .mime_str("audio/wav")
+                .map_err(|e| AttemptError::other(e.into()))?;
+            let mut form = multipart::Form::new().part("file", part);
+            if !provider.model.is_empty() {
+                form = form.text("model", provider.model.to_owned());
+            }
+            if !provider.language.is_empty() {
+                form = form.text("language", provider.language.to_owned());
+            }
+            request.multipart(form)
+        }
+        RemoteAudioFormat::RawWav => {
+            let params: Vec<_> = [("model", provider.model), ("language", provider.language)]
+                .into_iter()
+                .filter(|(_, value)| !value.is_empty())
+                .collect();
+            request
+                .query(&params)
+                .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+                .body(wav.to_vec())
+        }
+    };
     if let Some(key) = provider.key.filter(|key| !key.is_empty()) {
         request = request.bearer_auth(key);
     }
@@ -151,10 +205,15 @@ async fn attempt(
         .bytes()
         .await
         .map_err(|e| AttemptError::transport(role, e))?;
-    let result: RemoteTranscriptionResponse = serde_json::from_slice(&bytes).map_err(|_| {
-        AttemptError::other(anyhow!("{role} returned an invalid transcription response"))
-    })?;
-    Ok(result.text)
+    match provider.format {
+        RemoteAudioFormat::OpenAi => {
+            serde_json::from_slice::<OpenAiResponse>(&bytes).map(|body| body.text)
+        }
+        RemoteAudioFormat::RawWav => {
+            serde_json::from_slice::<RawWavResponse>(&bytes).map(|body| body.transcription)
+        }
+    }
+    .map_err(|_| AttemptError::other(anyhow!("{role} returned an invalid transcription response")))
 }
 
 async fn wait_for_cancel(cancelled: &impl Fn() -> bool) {
@@ -227,28 +286,40 @@ pub(super) async fn transcribe(
         }));
     }
     let primary = Provider {
-        endpoint: endpoint(&settings.remote_transcription_url)?,
+        endpoint: endpoint(
+            &settings.remote_transcription_url,
+            settings.remote_transcription_format,
+        )?,
         key: settings
             .remote_transcription_api_keys
             .get("remote")
             .map(String::as_str),
         model: &settings.remote_transcription_model,
+        language: &settings.remote_transcription_language,
+        format: settings.remote_transcription_format,
     };
     let fallback = if allow_fallback && settings.remote_transcription_fallback_enabled {
         let key = settings
             .remote_transcription_api_keys
             .get("fallback")
             .map_or("", String::as_str);
-        match validate_fallback(
-            &settings.remote_transcription_url,
+        let format = settings.remote_transcription_fallback_format;
+        match cloud_endpoint(
             &settings.remote_transcription_fallback_url,
+            format,
             key,
             &settings.remote_transcription_fallback_model,
-        ) {
-            Ok(()) => Some(Provider {
-                endpoint: endpoint(&settings.remote_transcription_fallback_url)?,
+        )
+        .and_then(|cloud| {
+            distinct_endpoints(Some(&primary.endpoint), &cloud)?;
+            Ok(cloud)
+        }) {
+            Ok(endpoint) => Some(Provider {
+                endpoint,
                 key: Some(key),
                 model: &settings.remote_transcription_fallback_model,
+                language: &settings.remote_transcription_fallback_language,
+                format,
             }),
             Err(error) => {
                 log::warn!("Cloud fallback skipped: {error}");
@@ -290,13 +361,17 @@ mod tests {
             let mut reader = BufReader::new(&mut stream);
             let mut header = String::new();
             reader.read_line(&mut header).unwrap();
-            assert_eq!(
-                header.trim_end(),
+            let raw_wav = model == "pulse";
+            let expected = if raw_wav {
+                "POST /waves/v1/stt/?model=pulse&language=hi HTTP/1.1"
+            } else {
                 "POST /api/v1/audio/transcriptions HTTP/1.1"
-            );
+            };
+            assert_eq!(header.trim_end(), expected);
 
             let mut content_length = None;
             let mut authorized = false;
+            let mut binary_content_type = false;
             loop {
                 header.clear();
                 assert_ne!(reader.read_line(&mut header).unwrap(), 0);
@@ -307,6 +382,9 @@ mod tests {
                     if key.eq_ignore_ascii_case("authorization") {
                         authorized = value.trim() == format!("Bearer {expected_key}");
                     }
+                    if key.eq_ignore_ascii_case("content-type") {
+                        binary_content_type = value.trim() == "application/octet-stream";
+                    }
                     if key.eq_ignore_ascii_case("content-length") {
                         content_length = Some(value.trim().parse().unwrap());
                     }
@@ -315,15 +393,20 @@ mod tests {
             assert!(authorized);
             let mut bytes = vec![0; content_length.unwrap()];
             reader.read_exact(&mut bytes).unwrap();
-            let request = String::from_utf8_lossy(&bytes);
-            assert!(request.contains("name=\"file\""));
-            assert!(
-                request.contains("Content-Type: audio/wav")
-                    || request.contains("content-type: audio/wav")
-            );
-            assert!(request.contains("RIFF"));
-            assert!(request.contains("name=\"model\""));
-            assert!(request.contains(model));
+            if raw_wav {
+                assert!(binary_content_type);
+                assert_eq!(bytes, encode_wav(&[0.2, -0.2]).unwrap());
+            } else {
+                let request = String::from_utf8_lossy(&bytes);
+                assert!(request.contains("name=\"file\""));
+                assert!(
+                    request.contains("Content-Type: audio/wav")
+                        || request.contains("content-type: audio/wav")
+                );
+                assert!(request.contains("RIFF"));
+                assert!(request.contains("name=\"model\""));
+                assert!(request.contains(model));
+            }
 
             std::thread::sleep(delay);
             let _ = write!(
@@ -360,14 +443,18 @@ mod tests {
     ) -> Result<Option<Output>> {
         route(
             Provider {
-                endpoint: endpoint(base)?,
+                endpoint: endpoint(base, RemoteAudioFormat::OpenAi)?,
                 key: Some("test-key"),
                 model: "test-model",
+                language: "",
+                format: RemoteAudioFormat::OpenAi,
             },
             Provider {
-                endpoint: endpoint(cloud_url)?,
+                endpoint: endpoint(cloud_url, RemoteAudioFormat::OpenAi)?,
                 key: Some("cloud-key"),
                 model: "cloud-model",
+                language: "",
+                format: RemoteAudioFormat::OpenAi,
             }
             .into(),
             &encode_wav(&[0.2, -0.2])?,
@@ -503,18 +590,75 @@ mod tests {
         assert!(output.text.is_empty());
     }
 
+    #[tokio::test]
+    async fn remote_raw_wav_works_as_primary_and_as_openai_fallback() {
+        let audio = [0.2, -0.2];
+        for is_fallback in [false, true] {
+            let (base, worker) = serve(
+                "pulse-key",
+                "pulse",
+                Duration::ZERO,
+                "200 OK",
+                r#"{"transcription":"mixed dictation"}"#,
+            );
+            let url = format!("{}/waves/v1/stt/", base.strip_suffix("/api/v1").unwrap());
+            let result = if is_fallback {
+                let (base, primary_worker) = primary("503 Service Unavailable", "{}");
+                let result = route(
+                    Provider {
+                        endpoint: endpoint(&base, RemoteAudioFormat::OpenAi).unwrap(),
+                        key: Some("test-key"),
+                        model: "test-model",
+                        language: "",
+                        format: RemoteAudioFormat::OpenAi,
+                    },
+                    Some(Provider {
+                        endpoint: endpoint(&url, RemoteAudioFormat::RawWav).unwrap(),
+                        key: Some("pulse-key"),
+                        model: "pulse",
+                        language: "hi",
+                        format: RemoteAudioFormat::RawWav,
+                    }),
+                    &encode_wav(&audio).unwrap(),
+                    REQUEST_TIMEOUT,
+                    || false,
+                )
+                .await;
+                primary_worker.join().unwrap();
+                result
+            } else {
+                let settings: AppSettings = serde_json::from_value(serde_json::json!({
+                    "remote_transcription_url": url,
+                    "remote_transcription_api_keys": {"remote": "pulse-key"},
+                    "remote_transcription_model": "pulse",
+                    "remote_transcription_language": "hi",
+                    "remote_transcription_format": "raw_wav"
+                }))
+                .unwrap();
+                transcribe(&audio, &settings, true, || false).await
+            }
+            .unwrap()
+            .unwrap();
+            worker.join().unwrap();
+            assert_eq!(result.text, "mixed dictation");
+            assert_eq!(result.used_fallback, is_fallback);
+        }
+    }
+
     #[test]
     fn remote_fallback_requires_https_separate_endpoint_and_credentials() {
-        let primary = "https://chronicle.test/api/v1";
-        assert!(validate_fallback(primary, "https://cloud.test/v1", "key", "model").is_ok());
-        assert!(validate_fallback(primary, "http://cloud.test/v1", "key", "model").is_err());
-        assert!(validate_fallback(primary, "https://cloud.test/v1", "", "model").is_err());
-        assert!(validate_fallback(
-            primary,
+        let format = RemoteAudioFormat::OpenAi;
+        let primary = endpoint("https://chronicle.test/api/v1", format).unwrap();
+        assert!(cloud_endpoint("https://cloud.test/v1", format, "key", "model").is_ok());
+        assert!(cloud_endpoint("http://cloud.test/v1", format, "key", "model").is_err());
+        assert!(cloud_endpoint("https://cloud.test/v1", format, "", "model").is_err());
+        let same = cloud_endpoint(
             "https://chronicle.test/api/v1/audio/transcriptions/",
+            RemoteAudioFormat::RawWav,
             "key",
-            "model"
+            "model",
         )
-        .is_err());
+        .unwrap();
+        assert!(distinct_endpoints(Some(&primary), &same).is_err());
     }
 }

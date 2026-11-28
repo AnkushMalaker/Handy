@@ -1060,53 +1060,30 @@ pub fn change_external_script_path_setting(
 
 #[tauri::command]
 #[specta::specta]
-pub fn change_remote_transcription_setting(
+pub fn change_remote_transcription_providers(
     app: AppHandle,
-    enabled: bool,
-    url: String,
-    api_key: String,
-    model: String,
+    primary: settings::RemoteProviderInput,
+    fallback: settings::RemoteProviderInput,
 ) -> Result<(), String> {
+    crate::managers::transcription::validate_providers(&primary, &fallback)
+        .map_err(|error| error.to_string())?;
     let mut settings = settings::get_settings(&app);
-    let url = url.trim().trim_end_matches('/').to_string();
-    if enabled && url.is_empty() {
-        return Err("Remote transcription URL is required".to_string());
-    }
-    settings.remote_transcription_enabled = enabled;
-    settings.remote_transcription_url = url;
+    settings.remote_transcription_enabled = primary.enabled;
+    settings.remote_transcription_url = primary.url.trim().to_owned();
+    settings.remote_transcription_model = primary.model.trim().to_owned();
+    settings.remote_transcription_format = primary.format;
+    settings.remote_transcription_language = primary.language.trim().to_owned();
     settings
         .remote_transcription_api_keys
-        .insert("remote".to_string(), api_key.trim().to_string());
-    settings.remote_transcription_model = model.trim().to_string();
-    settings::write_settings(&app, settings);
-    Ok(())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn change_remote_transcription_fallback_setting(
-    app: AppHandle,
-    enabled: bool,
-    url: String,
-    api_key: String,
-    model: String,
-) -> Result<(), String> {
-    let mut settings = settings::get_settings(&app);
-    if enabled {
-        crate::managers::transcription::validate_fallback(
-            &settings.remote_transcription_url,
-            &url,
-            &api_key,
-            &model,
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    settings.remote_transcription_fallback_enabled = enabled;
-    settings.remote_transcription_fallback_url = url.trim().to_owned();
-    settings.remote_transcription_fallback_model = model.trim().to_owned();
+        .insert("remote".to_owned(), primary.api_key.trim().to_owned());
+    settings.remote_transcription_fallback_enabled = fallback.enabled;
+    settings.remote_transcription_fallback_url = fallback.url.trim().to_owned();
+    settings.remote_transcription_fallback_model = fallback.model.trim().to_owned();
+    settings.remote_transcription_fallback_format = fallback.format;
+    settings.remote_transcription_fallback_language = fallback.language.trim().to_owned();
     settings
         .remote_transcription_api_keys
-        .insert("fallback".to_owned(), api_key.trim().to_owned());
+        .insert("fallback".to_owned(), fallback.api_key.trim().to_owned());
     settings::write_settings(&app, settings);
     Ok(())
 }

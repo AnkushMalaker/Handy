@@ -216,17 +216,9 @@ async changeExternalScriptPathSetting(path: string | null) : Promise<Result<null
     else return { status: "error", error: e  as any };
 }
 },
-async changeRemoteTranscriptionSetting(enabled: boolean, url: string, apiKey: string, model: string) : Promise<Result<null, string>> {
+async changeRemoteTranscriptionProviders(primary: RemoteProviderInput, fallback: RemoteProviderInput) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("change_remote_transcription_setting", { enabled, url, apiKey, model }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async changeRemoteTranscriptionFallbackSetting(enabled: boolean, url: string, apiKey: string, model: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("change_remote_transcription_fallback_setting", { enabled, url, apiKey, model }) };
+    return { status: "ok", data: await TAURI_INVOKE("change_remote_transcription_providers", { primary, fallback }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1132,7 +1124,7 @@ hold_threshold_ms?: number; audio_feedback?: boolean; audio_feedback_volume?: nu
  * upgrading from before this key existed are blanked by the migration so they
  * see the current release's notes — see `apply_settings_migrations`.
  */
-whats_new_last_seen_version?: string; selected_model?: string; remote_transcription_enabled?: boolean; remote_transcription_url?: string; remote_transcription_api_keys?: SecretMap; remote_transcription_model?: string; remote_transcription_fallback_enabled?: boolean; remote_transcription_fallback_url?: string; remote_transcription_fallback_model?: string; onboarding_completed?: boolean; always_on_microphone?: boolean; selected_microphone?: string | null;
+whats_new_last_seen_version?: string; selected_model?: string; remote_transcription_enabled?: boolean; remote_transcription_url?: string; remote_transcription_api_keys?: SecretMap; remote_transcription_model?: string; remote_transcription_format?: RemoteAudioFormat; remote_transcription_language?: string; remote_transcription_fallback_enabled?: boolean; remote_transcription_fallback_url?: string; remote_transcription_fallback_model?: string; remote_transcription_fallback_format?: RemoteAudioFormat; remote_transcription_fallback_language?: string; onboarding_completed?: boolean; always_on_microphone?: boolean; selected_microphone?: string | null;
 /**
  * Which input channel to use on the selected microphone device.
  * None means "average all channels" (original behavior).
@@ -1430,6 +1422,8 @@ export type RecordingStateEvent = { phase: RecordingPhase }
  * A retired ONNX model found on disk.
  */
 export type RetiredModel = { id: string; name: string; size_mb: number; replacement_repo: string }
+export type RemoteAudioFormat = "open_ai" | "raw_wav"
+export type RemoteProviderInput = { enabled: boolean; url: string; api_key: string; model: string; language: string; format: RemoteAudioFormat }
 export type SecretMap = Partial<{ [key in string]: string }>
 export type SecureInputStatus = { 
 /**

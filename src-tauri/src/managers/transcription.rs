@@ -40,7 +40,7 @@ mod job;
 mod live;
 pub mod policy;
 mod remote;
-pub(crate) use remote::validate_fallback;
+pub(crate) use remote::validate_providers;
 
 pub use job::ChunkControl;
 

@@ -361,6 +361,24 @@ pub enum LanguageDetectionMode {
     Always,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteAudioFormat {
+    #[default]
+    OpenAi,
+    RawWav,
+}
+
+#[derive(Deserialize, Type)]
+pub struct RemoteProviderInput {
+    pub enabled: bool,
+    pub url: String,
+    pub api_key: String,
+    pub model: String,
+    pub language: String,
+    pub format: RemoteAudioFormat,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize, Type)]
 #[serde(transparent)]
 pub(crate) struct SecretMap(HashMap<String, String>);
@@ -446,11 +464,19 @@ pub struct AppSettings {
     #[serde(default)]
     pub remote_transcription_model: String,
     #[serde(default)]
+    pub remote_transcription_format: RemoteAudioFormat,
+    #[serde(default)]
+    pub remote_transcription_language: String,
+    #[serde(default)]
     pub remote_transcription_fallback_enabled: bool,
     #[serde(default)]
     pub remote_transcription_fallback_url: String,
     #[serde(default)]
     pub remote_transcription_fallback_model: String,
+    #[serde(default)]
+    pub remote_transcription_fallback_format: RemoteAudioFormat,
+    #[serde(default)]
+    pub remote_transcription_fallback_language: String,
     #[serde(default)]
     pub onboarding_completed: bool,
     #[serde(default = "default_always_on_microphone")]
@@ -1040,9 +1066,13 @@ pub fn get_default_settings() -> AppSettings {
         remote_transcription_url: String::new(),
         remote_transcription_api_keys: SecretMap::default(),
         remote_transcription_model: String::new(),
+        remote_transcription_format: RemoteAudioFormat::default(),
+        remote_transcription_language: String::new(),
         remote_transcription_fallback_enabled: false,
         remote_transcription_fallback_url: String::new(),
         remote_transcription_fallback_model: String::new(),
+        remote_transcription_fallback_format: RemoteAudioFormat::default(),
+        remote_transcription_fallback_language: String::new(),
         onboarding_completed: false,
         always_on_microphone: false,
         spoken_languages: Vec::new(),
@@ -1770,6 +1800,14 @@ mod tests {
             Some("test-key")
         );
         assert!(settings.remote_transcription_model.is_empty());
+        assert_eq!(
+            settings.remote_transcription_format,
+            RemoteAudioFormat::OpenAi
+        );
+        assert_eq!(
+            settings.remote_transcription_fallback_format,
+            RemoteAudioFormat::OpenAi
+        );
 
         let defaults: AppSettings = serde_json::from_value(serde_json::json!({})).unwrap();
         assert!(!defaults.remote_transcription_enabled);

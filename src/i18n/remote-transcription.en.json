@@ -1,5 +1,4 @@
 {
-  "title": "Remote Transcription",
   "enabled": "Use remote transcription server",
   "enabledDescription": "Send recorded audio to an OpenAI-compatible transcription endpoint instead of using a local model.",
   "url": "Server URL",
@@ -11,15 +10,19 @@
   "fallbackTitle": "Cloud Fallback",
   "fallbackEnabled": "Allow cloud fallback",
   "fallbackDescription": "When remote transcription is on and the primary is unavailable, send the same dictation to the cloud provider below. Changes apply after saving. History retries and file imports never use this fallback.",
-  "fallbackUrl": "Cloud server URL",
-  "fallbackUrlDescription": "HTTPS OpenAI-compatible base URL or full transcription endpoint. Must differ from the primary.",
-  "fallbackKey": "Cloud API key",
   "fallbackKeyDescription": "Bearer API key for the cloud provider. The primary server’s key is not used.",
-  "fallbackModel": "Cloud model",
   "fallbackModelDescription": "Model ID accepted by the cloud provider.",
-  "fallbackSave": "Save fallback settings",
-  "fallbackSaved": "Saved",
-  "fallbackError": "Could not save. Check the primary URL, separate HTTPS cloud URL, API key, and model.",
   "fallbackUsedTitle": "Cloud fallback used",
-  "fallbackUsed": "The primary transcription server was unavailable. This dictation was sent to your cloud fallback."
+  "fallbackUsed": "The primary transcription server was unavailable. This dictation was sent to your cloud fallback.",
+  "primaryTitle": "Primary Transcription",
+  "format": "Request format",
+  "formatDescription": "Choose how Handy sends the recording to this server.",
+  "formatOpenAi": "OpenAI-compatible multipart",
+  "formatRawWav": "Raw WAV (Smallest.ai and compatible APIs)",
+  "urlRawDescription": "Exact endpoint, including the trailing slash if required. Enter model and language below instead of adding them to the URL.",
+  "language": "Language",
+  "languageDescription": "Optional language code. For Smallest.ai use hi for Hinglish or en for English.",
+  "save": "Save transcription providers",
+  "saved": "Saved",
+  "saveError": "Could not save transcription providers."
 }

@@ -1,6 +1,6 @@
 # Handy
 
-> **About this fork:** It aims to stay current with [upstream Handy](https://github.com/cjpais/Handy) while carrying one addition: optional OpenAI-compatible API transcription. Configure the URL, optional API key, and model under **Settings → Models → Remote Transcription**. When enabled, dictation goes to that server; when disabled, Handy uses local transcription. Optional **Cloud Fallback** retries a live dictation once on a separate HTTPS provider when the primary cannot connect, times out, or returns a server error. It is off by default and does not apply to History retries or file imports.
+> **About this fork:** It aims to stay current with [upstream Handy](https://github.com/cjpais/Handy) while carrying one addition: optional remote API transcription. Configure the primary and fallback under **Settings → Models**. Each accepts OpenAI-compatible multipart or raw WAV. For Smallest.ai, choose raw WAV, use `https://api.smallest.ai/waves/v1/stt/`, and set the model to `pulse` and language to `hi` for Hinglish. When enabled, dictation goes to that server; when disabled, Handy uses local transcription. Optional **Cloud Fallback** retries a live dictation once on a separate HTTPS provider when the primary cannot connect, times out, or returns a server error. It is off by default and does not apply to History retries or file imports.
 
 [![Discord](https://img.shields.io/badge/Discord-%235865F2.svg?style=for-the-badge&logo=discord&logoColor=white)](https://discord.com/invite/WVBeWsNXK4)
 
