@@ -770,8 +770,12 @@ impl ShortcutAction for TranscribeAction {
                     return;
                 }
 
-                if samples.is_empty() || input_silent {
-                    debug!("Recording produced no audio samples; skipping persistence");
+                // Remote dictation should never send a recording the recorder
+                // marked as silent. Local dictation keeps upstream's handling.
+                let silent_remote_recording =
+                    input_silent && get_settings(&ah).remote_transcription_enabled;
+                if samples.is_empty() || silent_remote_recording {
+                    debug!("Recording produced no usable audio; skipping persistence");
                     // Tear down any streaming worker so its channel doesn't leak
                     // and block the next start_stream.
                     tm.cancel_stream();
